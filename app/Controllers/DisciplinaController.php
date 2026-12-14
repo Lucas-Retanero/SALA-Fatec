@@ -1,158 +1,55 @@
 <?php
 namespace App\Controllers;
 
-use App\Model\Disciplina;
-use App\utils\AuthHelpers;
+use App\Database\Database;
+use App\Http\Erro;
+use App\Http\Pedido;
+use App\Services\Registro;
 
-class DisciplinaController {
-    private $disciplina;
-    private $helper;
+class DisciplinaController extends CadastroController
+{
+    protected string $tabela = 'disciplina';
+    protected string $rotulo = 'disciplina';
+    protected ?string $unico = null;
 
-    public function __construct() {
-        $this->disciplina = new Disciplina();
-        $this->helper = new AuthHelpers();
-    }
-
-    // Função para criar uma nova disciplina
-    public function create($data) {
-        $this->helper->criar();
-        if (!isset($data->nome)) {
-            http_response_code(400);
-            echo json_encode(["error" => "Dados incompletos para a criação da disciplina."]);
-            return;
-        }
-
-        $this->disciplina->setCursoId($data->id_curso)
-                         ->setNome($data->nome);
-
-        if ($this->disciplina->criarDisciplina($this->disciplina)) {
-            http_response_code(201);
-            echo json_encode(["success" => true, "message" => "Disciplina criada com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao criar disciplina."]);
-        }
-    }
-
-    // Função para listar todas as disciplinas
-    public function readAll() {
-        $this->helper->visualizar();
-        $disciplinas = $this->disciplina->getAllDisciplina();
-        if ($disciplinas) {
-            http_response_code(200);
-            echo json_encode($disciplinas);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Nenhuma disciplina encontrada."]);
-        }
-    }
-
-    // Função para listar disciplina por ID
-    public function readId($idDisciplina) {
-        $this->helper->visualizar();
-        $disciplina = $this->disciplina->getByIdDisciplina($idDisciplina);
-        if ($disciplina) {
-            http_response_code(200);
-            echo json_encode($disciplina);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Disciplina não encontrada."]);
-        }
-    }
-
-    // Função para listar disciplinas por curso
-    public function readByCurso($idCurso) {
-        $this->helper->visualizar();
-        $disciplinas = $this->disciplina->getByIdCurso($idCurso);
-        if ($disciplinas) {
-            http_response_code(200);
-            echo json_encode($disciplinas);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Nenhuma disciplina encontrada para o curso informado."]);
-        }
-    }
-
-    // Função para listar disciplinas por estado
-    public function readByEstado($estado) {
-        $this->helper->visualizar();
-        $disciplinas = $this->disciplina->findByEstado($estado);
-        if ($disciplinas) {
-            http_response_code(200);
-            echo json_encode($disciplinas);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Nenhuma disciplina encontrada para o estado informado."]);
-        }
-    }
-
-    // Função para atualizar uma disciplina
-    public function update($idDisciplina, $data) {
-        $this->helper->atualizar();
-        if (!isset($data->nome)) {
-            http_response_code(400);
-            echo json_encode(["error" => "Dados incompletos para a atualização da disciplina."]);
-            return;
-        }
-
-        $this->disciplina->setCursoId($data->id_curso)->setNome($data->nome);
-
-        if ($this->disciplina->updateDisciplina($idDisciplina)) {
-            http_response_code(200);
-            echo json_encode(["message" => "Disciplina atualizada com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao atualizar disciplina."]);
-        }
-    }
-
-    public function desativar($id)
+    public function listar(): array
     {
-        $this->helper->desativar();
-        $disciplina = $this->disciplina->getByIdDisciplina($id);
-        if ($disciplina) {
-        $disciplina = $this->disciplina->desativar($id);
-        if ($disciplina) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Removido com sucesso.']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao remover.']);
-        }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Não encontrado.']);
-        }
-    }  
-
-    public function ativar($id)
-    {
-        $this->helper->ativar();
-        $disciplina = $this->disciplina->getByIdDisciplina($id);
-        if ($disciplina) {
-        $disciplina = $this->disciplina->ativar($id);
-        if ($disciplina) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Ativo com sucesso.']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao ativar.']);
-        }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Não encontrado.']);
-        }
+        return Database::linhas(
+            'SELECT d.*, c.nome AS curso FROM disciplina d JOIN curso c ON c.id = d.id_curso
+             WHERE d.ativo = 1 ORDER BY c.nome, d.nome'
+        );
     }
 
-    // Função para deletar uma disciplina
-    public function delete($idDisciplina) {
-        $this->helper->deletar();
-        if ($this->disciplina->deleteDisciplina($idDisciplina)) {
-            http_response_code(200);
-            echo json_encode(["message" => "Disciplina excluída com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao excluir disciplina."]);
+    protected function validar(Pedido $p): array
+    {
+        $dados = ['nome' => $p->texto('nome', 80), 'id_curso' => $p->inteiro('id_curso', 1, PHP_INT_MAX, rotulo: 'curso')];
+        // Semestre do curso (0 = não informado): vira a turma sugerida na reserva.
+        $semestre = (int) $p->campo('semestre', 0);
+        if ($semestre < 0 || $semestre > 12) {
+            throw new Erro(422, 'O semestre vai de 1 a 12.');
         }
+        $dados['semestre'] = $semestre;
+        if (!Database::valor('SELECT id FROM curso WHERE id = ?', [$dados['id_curso']])) {
+            throw new Erro(422, 'Curso não encontrado.');
+        }
+        return $dados;
+    }
+
+    /** Cadastra o que falta da matriz do DSM. Rodar de novo não duplica nada. */
+    public function matrizDsm(Pedido $p): array
+    {
+        $total = Database::transacao(fn () => \App\Database\MatrizDsm::carregar());
+        Registro::log($p->usuario['id'], 'importou', 'matriz do DSM', "$total disciplina(s)");
+        return ['total' => $total];
+    }
+
+    /** Disciplina já usada em reserva só é escondida, para manter o histórico. */
+    protected function remover(int $id): array
+    {
+        if (Database::valor('SELECT COUNT(*) FROM reserva WHERE id_disciplina = ?', [$id])) {
+            Database::atualizar('disciplina', $id, ['ativo' => 0]);
+            return ['ok' => true, 'desativado' => true];
+        }
+        return parent::remover($id);
     }
 }

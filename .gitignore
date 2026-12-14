@@ -1,1 +1,7 @@
 vendor
+app/Database/config.local.php
+app/storage/*
+!app/storage/.htaccess
+.env
+relatorio/
+app/Database/email.local.php

@@ -4,25 +4,25 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit9672d66aab9bf3c5134a14cf747eae85
+class ComposerStaticInitc501aa35de4f2f2368c7bda8c318ef18
 {
     public static $prefixLengthsPsr4 = array (
-        'F' => 
+        'F' =>
         array (
             'Firebase\\JWT\\' => 13,
         ),
-        'A' => 
+        'A' =>
         array (
             'App\\' => 4,
         ),
     );
 
     public static $prefixDirsPsr4 = array (
-        'Firebase\\JWT\\' => 
+        'Firebase\\JWT\\' =>
         array (
             0 => __DIR__ . '/..' . '/firebase/php-jwt/src',
         ),
-        'App\\' => 
+        'App\\' =>
         array (
             0 => __DIR__ . '/../..' . '/',
         ),
@@ -35,9 +35,9 @@ class ComposerStaticInit9672d66aab9bf3c5134a14cf747eae85
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->prefixLengthsPsr4 = ComposerStaticInit9672d66aab9bf3c5134a14cf747eae85::$prefixLengthsPsr4;
-            $loader->prefixDirsPsr4 = ComposerStaticInit9672d66aab9bf3c5134a14cf747eae85::$prefixDirsPsr4;
-            $loader->classMap = ComposerStaticInit9672d66aab9bf3c5134a14cf747eae85::$classMap;
+            $loader->prefixLengthsPsr4 = ComposerStaticInitc501aa35de4f2f2368c7bda8c318ef18::$prefixLengthsPsr4;
+            $loader->prefixDirsPsr4 = ComposerStaticInitc501aa35de4f2f2368c7bda8c318ef18::$prefixDirsPsr4;
+            $loader->classMap = ComposerStaticInitc501aa35de4f2f2368c7bda8c318ef18::$classMap;
 
         }, null, ClassLoader::class);
     }

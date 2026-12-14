@@ -1,13 +1,6 @@
+# Tudo passa pelo index.php: config, banco SQLite e .sql nunca são servidos direto.
+Options -Indexes -MultiViews
 <IfModule mod_rewrite.c>
-    <IfModule mod_negotiation.c>
-        Options -MultiViews -Indexes
-    </IfModule>
-
     RewriteEngine On
-
-    RewriteRule ^(.*)/$ /$1 [L,R=301]
-
-    RewriteCond %{REQUEST_FILENAME} !-d
-    RewriteCond %{REQUEST_FILENAME} !-f
-    RewriteRule ^ index.php [L]
+    RewriteRule ^ index.php [END]
 </IfModule>

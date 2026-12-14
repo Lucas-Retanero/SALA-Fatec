@@ -1,0 +1,121 @@
+/* Fatec SALA.
+   A base é o desenho original do projeto (barra vermelha, selo redondo, cartões
+   arredondados, cor por andar) com o vermelho do manual do Centro Paula Souza. */
+:root {
+    --claro: #fbf8f8;
+    --sombra-alta: 0 2px 4px rgb(0 0 0 / 0.06), 0 18px 32px -16px rgb(0 0 0 / 0.28);
+    accent-color: var(--vermelho);
+    color-scheme: light;
+    --vermelho: #b03648;
+    --vermelho-forte: #8c2a39;
+    --vermelho-fundo: #f8ecee;
+
+    --tinta: #2c2c2c;
+    --texto: #2c2c2c;
+    --texto-suave: #66615f;
+    --fundo: #f2eff0;
+    --superficie: #fbf9f9;
+    --superficie-2: #f6f3f3;
+    --cinza-claro: #ebe6e7;
+    --linha: #e4dddf;
+    --linha-forte: #d3c9cc;
+    --linha-campo: #8b8686;
+
+    --ok: #1f6b45;
+    --ok-fundo: #e4f2ea;
+    --atencao: #744b00;
+    --atencao-fundo: #fff0c7;
+
+    --fonte: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+    --raio: 10px;
+    --raio-g: 16px;
+    --pilula: 999px;
+    --altura-topo: 80px;
+    --altura-abas: 0px;
+    --sombra-cartao: 0 1px 2px rgb(0 0 0 / 0.06), 0 6px 16px -10px rgb(0 0 0 / 0.16);
+    --sombra: 0 28px 56px -20px rgb(0 0 0 / 0.42), 0 6px 16px -6px rgb(0 0 0 / 0.18);
+    --curva: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Cada andar tem a sua cor. --piso é legível com texto branco. */
+.piso-verde { --piso: #3f7158; --piso-fundo: #f0f5f2; --piso-traco: #cbdcd2; }
+.piso-azul { --piso: #43688c; --piso-fundo: #eff3f7; --piso-traco: #c9d7e5; }
+.piso-roxo { --piso: #6a4a72; --piso-fundo: #f4f0f5; --piso-traco: #d8cbdc; }
+.piso-laranja { --piso: #8f5c3b; --piso-fundo: #f8f2ee; --piso-traco: #e6d3c5; }
+.piso-rosa { --piso: #97526c; --piso-fundo: #f8eff2; --piso-traco: #e4cad3; }
+.piso-vermelho { --piso: #96404c; --piso-fundo: #f7eeef; --piso-traco: #e2c8cc; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+    -webkit-text-size-adjust: 100%;
+    scrollbar-color: var(--linha-forte) transparent;
+}
+
+body {
+    margin: 0;
+    font: 400 0.9375rem/1.55 var(--fonte);
+    color: var(--texto);
+    background: var(--fundo);
+    min-height: 100dvh;
+}
+
+h1, h2, h3 {
+    line-height: 1.2;
+    margin: 0;
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+}
+h1 { font-size: 1.75rem; font-weight: 700; color: var(--texto); }
+h2 { font-size: 1.125rem; font-weight: 600; }
+h3 { font-size: 1rem; font-weight: 600; }
+p { margin: 0; text-wrap: pretty; }
+ul, ol { margin: 0; padding: 0; list-style: none; }
+
+a { color: var(--vermelho); text-underline-offset: 3px; }
+a:hover { color: var(--vermelho-forte); }
+
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+
+input, textarea { caret-color: var(--vermelho); }
+::selection { background: var(--vermelho); color: var(--claro); }
+
+:focus-visible { outline: 2px solid var(--vermelho); outline-offset: 2px; }
+
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+
+.num { font-variant-numeric: tabular-nums; }
+
+.so-leitor {
+    position: absolute;
+    width: 1px; height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.pular {
+    position: absolute;
+    left: 8px; top: -70px;
+    z-index: 100;
+    background: var(--superficie);
+    padding: 10px 16px;
+    border-radius: var(--raio);
+}
+.pular:focus { top: 8px; }
+
+@media (max-width: 759px) {
+    :root { --altura-abas: 64px; --altura-topo: 66px; }
+    h1 { font-size: 1.4375rem; }
+    h2 { font-size: 1.125rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        transition-duration: 0.001ms !important;
+    }
+}

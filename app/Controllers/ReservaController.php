@@ -1,302 +1,207 @@
 <?php
 namespace App\Controllers;
 
-use App\Model\Reserva;
-use DateTime;
-use DateInterval;
-use DatePeriod;
-use App\utils\AuthHelpers;
+use App\Database\Database;
+use App\Http\Erro;
+use App\Http\Pedido;
+use App\Services\Agenda;
+use App\Services\Regras;
+use App\utils\Auth;
 
-class ReservaController {
-    private $reserva;
-    private $helper;
-    
-    public function __construct() {
-        $this->reserva = new Reserva();
-        $this->helper = new AuthHelpers();
-    }
-
-    public function obterTodasReservas() {
-        $this->helper->visualizar();
-        $ReservaAtual = $this->reserva->obterTodasReservas();
-        http_response_code(200);
-        echo json_encode($ReservaAtual);
-    }
-
-    public function obterReservaPorId($id)
+class ReservaController
+{
+    /** Tudo o que a tela inicial precisa para um dia. */
+    public function grade(Pedido $p): array
     {
-        $this->helper->visualizar();
-        $ReservaAtual = $this->reserva->obterReservaPorId($id);
-        if ($ReservaAtual) {
-            http_response_code(200);
-            echo json_encode($ReservaAtual);
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Reserva não encontrada']);
+        $data = Pedido::data($p->query('data', date('Y-m-d')));
+        $periodos = Agenda::periodosDoDia($data);
+        foreach ($periodos as &$periodo) {
+            $periodo['encerrado'] = Agenda::encerrado($data, $periodo['fim']);
         }
+        unset($periodo);
+        $bloqueios = Database::linhas('SELECT * FROM bloqueio WHERE inicio <= ? AND fim >= ?', [$data, $data]);
+
+        return [
+            'data' => $data,
+            'hoje' => date('Y-m-d'),
+            'periodos' => $periodos,
+            'andares' => Database::linhas('SELECT id, nome FROM andar ORDER BY ordem, nome'),
+            'laboratorios' => Agenda::marcarPermitidos(LaboratorioController::carregar('l.ativo = 1'), $p->usuario),
+            'ocupacoes' => self::ocupacoes('r.data = ?', [$data], $p->usuario),
+            'bloqueio' => date('N', strtotime($data)) === '7'
+                ? 'Domingo não há aula'
+                : Agenda::motivoBloqueio($data, $bloqueios),
+            'regras' => Regras::todas(),
+        ];
     }
 
-    public function obterReservaPorEstado($estado)
+    /** Reservas que seguram horário, no formato usado pelas grades. */
+    public static function ocupacoes(string $condicao, array $params, array $usuario): array
     {
-        $this->helper->visualizar();
-        $ReservaAtual = $this->reserva->obterReservaPorEstado($estado);
-        if ($ReservaAtual) {
-            http_response_code(200);
-            echo json_encode($ReservaAtual);
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Reservas não encontradas']);
+        $linhas = Database::linhas(
+            "SELECT r.id, r.serie, r.id_usuario, r.id_laboratorio, r.id_periodo, r.data, r.status, r.observacao, r.id_disciplina,
+                    u.nome AS professor, u.ramal, d.nome AS disciplina,
+                    (SELECT COUNT(*) FROM reserva s WHERE s.serie = r.serie AND s.id_laboratorio = r.id_laboratorio
+                        AND s.id_periodo = r.id_periodo AND s.ocupa = 1) AS semanas
+             FROM reserva r JOIN usuario u ON u.id = r.id_usuario
+             LEFT JOIN disciplina d ON d.id = r.id_disciplina
+             WHERE r.ocupa = 1 AND $condicao",
+            $params
+        );
+        foreach ($linhas as &$r) {
+            $r['minha'] = $r['id_usuario'] === $usuario['id'];
         }
+        return $linhas;
     }
 
-    public function obterReservaPorLab($lab)
+    /** Os três números que o sistema antigo mostra ao professor. */
+    public function resumo(Pedido $p): array
     {
-        $this->helper->visualizar();
-        $ReservaAtual = $this->reserva->obterReservaPorLab($lab);
-        if ($ReservaAtual) {
-            http_response_code(200);
-            echo json_encode($ReservaAtual);
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Reservas não encontradas']);
-        }
+        $id = $p->usuario['id'];
+        $hoje = date('Y-m-d');
+        $minhas = "SELECT COUNT(*) FROM reserva WHERE id_usuario = ? AND status IN ('aprovada', 'pendente')";
+        $semestre = Database::linha('SELECT inicio, fim FROM semestre WHERE inicio <= ? AND fim >= ?', [$hoje, $hoje]);
+        $limite = (int) Database::valor("SELECT valor FROM config WHERE chave = 'limite_ativas'");
+        return [
+            'limite' => $limite ?: null,
+            'total' => (int) Database::valor($minhas, [$id]),
+            'semestre' => $semestre ? (int) Database::valor("$minhas AND data BETWEEN ? AND ?", [$id, $semestre['inicio'], $semestre['fim']]) : null,
+            'ativas' => (int) Database::valor("$minhas AND data >= ?", [$id, $hoje]),
+        ];
     }
 
-    public function obterReservaPorProf($prof)
+    public function listar(Pedido $p): array
     {
-        $this->helper->visualizar();
-        $ReservaAtual = $this->reserva->obterReservaPorProf($prof);
-        if ($ReservaAtual) {
-            http_response_code(200);
-            echo json_encode($ReservaAtual);
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Reservas não encontradas']);
+        $onde = ['1 = 1'];
+        $params = [];
+        if ($p->query('escopo') !== 'todas' || !Auth::ehAdmin($p->usuario)) {
+            $onde[] = 'r.id_usuario = ?';
+            $params[] = $p->usuario['id'];
         }
+        if ($status = $p->query('status')) {
+            $onde[] = 'r.status = ?';
+            $params[] = $status;
+        }
+        if ($de = $p->query('de')) {
+            $onde[] = 'r.data >= ?';
+            $params[] = Pedido::data($de);
+        }
+        if ($ate = $p->query('ate')) {
+            $onde[] = 'r.data <= ?';
+            $params[] = Pedido::data($ate);
+        }
+        $ordem = $de ? 'r.data, p.inicio' : 'r.data DESC, p.inicio';
+
+        $linhas = Database::linhas(
+            "SELECT r.id, r.serie, r.id_usuario, r.id_laboratorio, r.id_periodo, r.data, r.status, r.observacao, r.motivo, r.id_disciplina, r.criado_em, l.chave,
+                    p.codigo AS periodo, p.inicio, p.fim, l.nome AS laboratorio, u.nome AS professor, d.nome AS disciplina,
+                    a.nome AS andar, a.cor, a.ordem
+             FROM reserva r
+             JOIN periodo p ON p.id = r.id_periodo
+             JOIN laboratorio l ON l.id = r.id_laboratorio
+             JOIN andar a ON a.id = l.id_andar
+             JOIN usuario u ON u.id = r.id_usuario
+             LEFT JOIN disciplina d ON d.id = r.id_disciplina
+             WHERE " . implode(' AND ', $onde) . " ORDER BY $ordem LIMIT 800",
+            $params
+        );
+        foreach ($linhas as &$r) {
+            $r['encerrada'] = Agenda::encerrado($r['data'], $r['fim']);
+        }
+        return $linhas;
     }
 
-    public function obterReservaPorProfeEstado($prof, $estado)
+    public function previa(Pedido $p): array
     {
-        $this->helper->visualizar();
-        $ReservaAtual = $this->reserva->obterReservaPorProfeEstado($prof, $estado);
-        if ($ReservaAtual) {
-            http_response_code(200);
-            echo json_encode($ReservaAtual);
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Não há reservas no momento.']);
-        }
+        return ['ocorrencias' => Agenda::avaliar(self::slots($p), self::repetirAte($p), $p->usuario, (int) $p->campo('intervalo', 1))];
     }
 
-    //#[Router('/reserve/data/{dataini}/{datafim}', methods: ['GET'])]
-    public function obterReservaPorIntervaloDeData($dataini, $datafim)
+    public function criar(Pedido $p): array
     {
-        $this->helper->visualizar();
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataini) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $datafim)) {
-            http_response_code(400);
-            echo json_encode(['status' => false, 'message' => 'Formato de data inválido']);
-            return;
-        }
-
-        $ReservaAtual = $this->reserva->obterReservaPorIntervaloDeData($dataini, $datafim);
-        if ($ReservaAtual) {
-            http_response_code(200);
-            echo json_encode($ReservaAtual);
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Nenhuma reserva encontrada para o intervalo de datas especificado']);
-        }
-    }
-
-    public function criarReserva($data)
-    {
-        $ReservaAtual = $this->reserva->verificarDisponibilidade($data->laboratorioId, $data->datainicial, $data->datafinal, $data->horarioinicial, $data->horariofinal);
-        if($ReservaAtual){
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Já existe reserva para este laboratório nesta data/horario']);
-            exit;
-        }
-        if ($data->recorrencia === 'nenhuma') {
-            $ReservaAtual = new Reserva();
-            $ReservaAtual->setUsuarioId($data->usuarioId);
-            $ReservaAtual->setLaboratorioId($data->laboratorioId);
-            $ReservaAtual->setDisciplinaId($data->disciplinaId);
-            $ReservaAtual->setDataInicial($data->datainicial);
-            $ReservaAtual->setDataFinal($data->datafinal);
-            $ReservaAtual->setDescricao($data->descricao);
-            $ReservaAtual->setHorarioInicial($data->horarioinicial);
-            $ReservaAtual->setHorarioFinal($data->horariofinal);
-            $ReservaAtual->setRecorrencia($data->recorrencia);
-            $ReservaAtual->setDescricao($data->descricao);
-
-            $reservaCriada = $this->reserva->create($ReservaAtual);
-        } else {
-            $ReservaAtual = new Reserva();
-            $ReservaAtual->setUsuarioId($data->usuarioId);
-            $ReservaAtual->setLaboratorioId($data->laboratorioId);
-            $ReservaAtual->setDisciplinaId($data->disciplinaId);
-            $ReservaAtual->setDataInicial($data->datainicial);
-            $ReservaAtual->setDataFinal($data->datafinal);
-            $ReservaAtual->setDescricao($data->descricao);
-            $ReservaAtual->setHorarioInicial($data->horarioinicial);
-            $ReservaAtual->setHorarioFinal($data->horariofinal);
-            $ReservaAtual->setRecorrencia($data->recorrencia);
-            $ReservaAtual->setDescricao($data->descricao);
-
-            $reservaCriada = $this->criarReservasRecorrentes($ReservaAtual);
-        }
-
-        http_response_code(201);
-        echo json_encode(['status' => true, 'message' => 'Reserva criada com sucesso']);
-    }
-    
-    private function criarReservasRecorrentes(Reserva $reserva)
-    {
-        $this->helper->criar();
-        $recorrencia = $reserva->getRecorrencia();
-        $dataInicial = new DateTime($reserva->getDataInicial());
-        $dataFinalOriginal = new DateTime($reserva->getDataFinal());
-    
-        $intervalo = match ($recorrencia) {
-            'diaria' => new DateInterval('P1D'),
-            'semanal' => new DateInterval('P1W'),
-            'mensal' => new DateInterval('P1M'),
-            default => null,
-        };
-    
-        if ($intervalo) {
-            $periodo = new DatePeriod($dataInicial, $intervalo, $dataFinalOriginal);
-    
-            foreach ($periodo as $dataRecorrente) {
-                if ($recorrencia === 'semanal' && $dataRecorrente->format('N') !== $dataInicial->format('N')) {
-                    continue;
-                }
-    
-                $reservaRecorrente = clone $reserva;
-                $dataRecorrenteFormatada = $dataRecorrente->format('Y-m-d');
-                $reservaRecorrente->setDataInicial($dataRecorrenteFormatada);
-                $reservaRecorrente->setDataFinal($dataRecorrenteFormatada);
-    
-                if (!$this->reserva->create($reservaRecorrente)) {
-                    return false;
-                }
+        $observacao = $p->texto('observacao', 160, false, 'observação');
+        $idDisciplina = (int) $p->campo('id_disciplina', 0) ?: null;
+        // Só a coordenação pode reservar em nome de outra pessoa.
+        $idDono = $p->usuario['id'];
+        if (Auth::ehAdmin($p->usuario) && $p->campo('id_usuario')) {
+            $idDono = (int) $p->campo('id_usuario');
+            if (!Database::valor('SELECT id FROM usuario WHERE id = ? AND ativo = 1', [$idDono])) {
+                throw new Erro(422, 'Professor não encontrado.');
             }
-            return true;
         }
-    
-        return false;
+
+        self::conferirDisciplina($idDisciplina, $observacao, $idDono);
+
+        return Agenda::criar(
+            self::slots($p),
+            self::repetirAte($p),
+            (bool) $p->campo('pular_conflitos', false),
+            $idDisciplina,
+            $observacao,
+            $p->usuario,
+            $idDono,
+            (bool) $p->campo('substituir', false),
+            (int) $p->campo('intervalo', 1)
+        );
     }
 
-    public function atualizarReserva($id, $data)
+    public function editar(Pedido $p, int $id): array
     {
-        $this->helper->atualizar();
-        // Verificar se a reserva existe
-        $reservaExistente = $this->reserva->obterReservaPorId($id);
-        if ($reservaExistente) {
-            // Criar uma instância da reserva atualizada
-            $ReservaAtual = new Reserva();
-            $ReservaAtual->setUsuarioId($data->usuarioId ?? $reservaExistente['usuarioId']);
-            $ReservaAtual->setLaboratorioId($data->laboratorioId ?? $reservaExistente['laboratorioId']);
-            $ReservaAtual->setDisciplinaId($data->disciplinaId ?? $reservaExistente['disciplinaId']);
-            $ReservaAtual->setDataInicial($data->datainicial ?? $reservaExistente['datainicial']);
-            $ReservaAtual->setDataFinal($data->datafinal ?? $reservaExistente['datafinal']);
-            $ReservaAtual->setHorarioInicial($data->horarioinicial ?? $reservaExistente['horarioinicial']);
-            $ReservaAtual->setHorarioFinal($data->horariofinal ?? $reservaExistente['horariofinal']);
-            $ReservaAtual->setRecorrencia($data->recorrencia ?? $reservaExistente['recorrencia']);
-            $ReservaAtual->setDescricao($data->descricao ?? $reservaExistente['descricao']);
-            $ReservaAtual->setStatus($data->status ?? $reservaExistente['status']);
-
-            // Tentar atualizar a reserva no banco de dados
-            $reservaAtualizada = $this->reserva->atualizarReserva($ReservaAtual, $id);
-
-            // Verificar se a atualização foi bem-sucedida
-            if ($reservaAtualizada) {
-                http_response_code(200);
-                echo json_encode(['status' => true, 'mensagem' => 'Reserva atualizada com sucesso']);
-            } else {
-                http_response_code(500);
-                echo json_encode(['status' => false, 'mensagem' => 'Erro ao atualizar a reserva']);
-            }
-        } else {
-            // Caso a reserva não exista
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Reserva não encontrada']);
+        $observacao = $p->texto('observacao', 160, false, 'observação');
+        $idDisciplina = (int) $p->campo('id_disciplina', 0) ?: null;
+        $dono = Database::valor('SELECT id_usuario FROM reserva WHERE id = ?', [$id])
+            ?? throw new Erro(404, 'Reserva não encontrada.');
+        if ($dono !== $p->usuario['id'] && !Auth::ehAdmin($p->usuario)) {
+            throw new Erro(403, 'Você só pode editar as suas reservas.');
         }
+        self::conferirDisciplina($idDisciplina, $observacao, $dono);
+        return Agenda::editar($id, [
+            'id_laboratorio' => (int) $p->campo('id_laboratorio', 0),
+            'data' => Pedido::data($p->campo('data')),
+            'id_periodo' => (int) $p->campo('id_periodo', 0),
+        ], $idDisciplina, $observacao, $p->usuario, (bool) $p->campo('serie_futuras', false));
     }
 
-    //#[Router('/reserve/forenkey/{id}', methods: ['DELETE'])]
-    public function excluirReservaPorID($id)
+    private static function conferirDisciplina(?int $idDisciplina, string $observacao, int $idDono): void
     {
-        $this->helper->deletar();
-        $reservasExcluidos = $this->reserva->excluirReservaPorID($id);
-        if ($reservasExcluidos) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'message' => 'Reserva(s) excluído(s) com sucesso.']);
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'message' => 'Reserva não encontrada.']);
+        if ($idDisciplina && !Database::valor('SELECT id FROM disciplina WHERE id = ? AND ativo = 1', [$idDisciplina])) {
+            throw new Erro(422, 'Disciplina não encontrada.');
         }
-    }
-//
-//
-//criar funções novas que aprova e nega reservas. Muda o estado da reserva: -->
-//
-//
-
-
-//#[Router('/reserve/{id}/approve', methods: ['PUT'])]
-    public function aprovarReserva($id)
-    {
-        $reservaExistente = $this->reserva->obterReservaPorId($id);
-        if ($reservaExistente) { 
-        $reservaAtualizada = $this->reserva->aprovarReserva($id);
-        if ($reservaAtualizada) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Reserva aprovada com sucesso']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao aprovar a reserva']);
+        if (!$idDisciplina && $observacao === '') {
+            throw new Erro(422, 'Escolha a disciplina ou escreva uma observação.');
         }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Reserva não encontrada']);
+        // Quem tem matérias cadastradas reserva com uma delas, ou como outra atividade.
+        if ($idDisciplina
+            && Database::valor('SELECT COUNT(*) FROM usuario_disciplina WHERE id_usuario = ?', [$idDono])
+            && !Database::valor('SELECT 1 FROM usuario_disciplina WHERE id_usuario = ? AND id_disciplina = ?', [$idDono, $idDisciplina])) {
+            throw new Erro(422, 'Essa disciplina não está no cadastro do professor.');
         }
     }
 
-//#[Router('/reserve/{id}/deny', methods: ['PUT'])]
-    public function negarReserva($id)
+    public function cancelar(Pedido $p): array
     {
-        $reservaExistente = $this->reserva->obterReservaPorId($id);
-        if ($reservaExistente) { 
-            $reservaAtualizada = $this->reserva->negarReserva($id);
-        if ($reservaAtualizada) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Reserva negada com sucesso']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao negar a reserva']);
-        }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Reserva não encontrada']);
-        }
+        $motivo = $p->texto('motivo', 200, false);
+        return ['total' => Agenda::cancelar($p->ids('ids'), (bool) $p->campo('serie_futuras', false), $p->usuario, $motivo)];
     }
 
-    public function cancelarReserva($id)
+    public function decidir(Pedido $p): array
     {
-        $reservaExistente = $this->reserva->obterReservaPorId($id);
-        if ($reservaExistente) { 
-        $reservaAtualizada = $this->reserva->cancelarReserva($id);
-        if ($reservaAtualizada) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Reserva aprovada com sucesso']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao aprovar a reserva']);
+        $decisao = $p->campo('decisao');
+        if (!in_array($decisao, ['aprovar', 'negar'], true)) {
+            throw new Erro(422, 'Informe aprovar ou negar.');
         }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Reserva não encontrada']);
-        }
+        $motivo = $p->texto('motivo', 200, false);
+        return ['total' => Agenda::decidir($p->ids('ids'), $decisao === 'aprovar', $motivo, $p->usuario)];
+    }
+
+    private static function slots(Pedido $p): array
+    {
+        $slots = $p->campo('slots', []);
+        return is_array($slots) ? $slots : [];
+    }
+
+    private static function repetirAte(Pedido $p): ?string
+    {
+        $v = $p->campo('repetir_ate');
+        return $v ? Pedido::data($v, 'data final da repetição') : null;
     }
 }

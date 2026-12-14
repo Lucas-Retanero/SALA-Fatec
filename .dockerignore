@@ -1,0 +1,7 @@
+.git
+.env
+app/storage/*
+!app/storage/.htaccess
+app/Database/config.local.php
+app/tests
+app/Database/email.local.php

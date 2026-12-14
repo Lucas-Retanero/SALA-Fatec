@@ -1,153 +1,77 @@
 <?php
 namespace App\Rotas;
 
+use App\Controllers\AuthController;
+use App\Controllers\CadastroController;
 use App\Controllers\LaboratorioController;
-use App\Controllers\UsuarioController;
-use App\Controllers\FormularioController;
+use App\Controllers\PainelController;
+use App\Controllers\PublicoController;
 use App\Controllers\ReservaController;
-use App\Controllers\DisciplinaController;
-use App\Controllers\CursoController;
-use App\Controllers\SoftwareController; 
-use App\Controllers\EquipamentoController;
-use App\Controllers\AndarController;
-use App\Model\Log;
+use App\Controllers\UsuarioController;
 
-class rotas {
-    public static function fastRotas(){
-        return [
-            'GET' => [
-                //users
-                '/users' => [UsuarioController::class, 'read'],
-                '/users/{id}' => [UsuarioController::class, 'read'],
-                '/users/nome/{nomeUsuario}' => [UsuarioController::class, 'filterByNome'],
-                //andar
-                '/andar' => [AndarController::class, 'readAll'],
-                '/andar/{id}' => [AndarController::class, 'readId'],
-                //labs
-                '/labs' => [LaboratorioController::class, 'read'],
-                '/labs/{id}' => [LaboratorioController::class, 'read'],
-                '/labs/nome/{nomeLaboratorio}' => [LaboratorioController::class, 'filterByNome'],
-                '/labs/andar/{andar}' => [LaboratorioController::class, 'filterLaboratorioByAndar'],
-                //reserva
-                '/reserve' => [ReservaController::class, 'obterTodasReservas'],
-                '/reserve/{id}' => [ReservaController::class, 'obterReservaPorId'],
-                '/reserve/data/{dataini}/{datafim}' => [ReservaController::class, 'obterReservaPorIntervaloDeData'],
-                '/reserve/estado/{estado}' => [ReservaController::class, 'obterReservaPorEstado'],
-                '/reserve/lab/{lab}' => [ReservaController::class, 'obterReservaPorLab'],
-                '/reserve/prof/{prof}' => [ReservaController::class, 'obterReservaPorProf'],
-                '/reserve/profestado/{prof}/{estado}' => [ReservaController::class, 'obterReservaPorProfeEstado'],
-                //disciplina
-                '/disciplina' => [DisciplinaController::class, 'readAll'],
-                '/disciplina/{id}' => [DisciplinaController::class, 'readId'],
-                //curso
-                '/curso' => [CursoController::class, 'readAll'],
-                '/curso/{id}' => [CursoController::class, 'read'],
-                //software
-                '/software' => [SoftwareController::class, 'read'],
-                //equipamento
-                '/equipamento' => [EquipamentoController::class, 'read'],
-                //logs
-                '/logs' => [Log::class, 'read'],
-                '/logs/prof/{prof}' => [Log::class, 'obterLogPorProf'],
-            ],
-            'POST' => [
-                //usuario
-                '/users' => [UsuarioController::class, 'create'],
-                //usuario
-                '/login' => [UsuarioController::class, 'login'],
-                //andar
-                '/andar' => [AndarController::class, 'create'],
-                //labs
-                '/labs' => [LaboratorioController::class, 'create'],
-                //reserva
-                '/reserve' => [ReservaController::class, 'criarReserva'],
-                //disciplina
-                '/disciplina' => [DisciplinaController::class, 'create'],
-                //curso
-                '/curso' => [CursoController::class, 'create'],
-                //software
-                '/software' => [SoftwareController::class, 'create'],
-                //equipamento
-                '/equipamento' => [EquipamentoController::class, 'create'],
-            ],
-            'PUT' => [
-                //users
-                '/users/{id}' => [UsuarioController::class, 'update'],
-                //andar
-                '/andar/{id}' => [AndarController::class, 'update'],
-                //labs
-                '/labs/{id}' => [LaboratorioController::class, 'update'],
-                //reserva
-                '/reserve/{id}' => [ReservaController::class, 'atualizarReserva'],
-                '/reserve/{id}/approve' => [ReservaController::class, 'aprovarReserva'],
-                '/reserve/{id}/deny' => [ReservaController::class, 'negarReserva'],
-                '/reserve/{id}/cancel' => [ReservaController::class, 'cancelarReserva'],
-                //disciplina
-                //disciplina
-                '/disciplina/{id}' => [DisciplinaController::class, 'update'],
-                //curso
-                '/curso/{id}' => [CursoController::class, 'update'],
-                //software
-                '/software/{id}' => [SoftwareController::class, 'update'],
-                //equipamento
-                '/equipamento/{id}' => [EquipamentoController::class, 'update'],
-                
-                //desativar
-                //users
-                '/users/{id}/off' => [UsuarioController::class, 'desativar'],
-                //andar
-                '/andar/{id}/off' => [AndarController::class, 'desativar'],
-                //labs
-                '/labs/{id}/off' => [LaboratorioController::class, 'desativar'],
-                //reserva
-                '/reserve/{id}/off' => [ReservaController::class, 'desativar'],
-                //disciplina
-                '/disciplina/{id}/off' => [DisciplinaController::class, 'desativar'],
-                //curso
-                '/curso/{id}/off' => [CursoController::class, 'desativar'],
-                //software
-                '/software/{id}/off' => [SoftwareController::class, 'desativar'],
-                //equipamento
-                '/equipamento/{id}/off' => [EquipamentoController::class, 'desativar'],
+class Rotas
+{
+    /** [método, caminho, acesso (publico|logado|admin|master), [controller, função]] */
+    public static function lista(): array
+    {
+        $rotas = [
+            ['POST', '/login', 'publico', [AuthController::class, 'login']],
+            ['GET', '/acesso', 'publico', [PublicoController::class, 'opcoesAcesso']],
+            ['POST', '/senha/esqueci', 'publico', [PublicoController::class, 'esqueciSenha']],
+            ['POST', '/senha/definir', 'publico', [PublicoController::class, 'definirSenha']],
+            ['GET', '/me', 'logado', [AuthController::class, 'eu']],
+            ['PUT', '/me', 'logado', [AuthController::class, 'atualizarDados']],
+            ['PUT', '/me/senha', 'logado', [AuthController::class, 'trocarSenha']],
+            ['POST', '/solicitacoes', 'publico', [PublicoController::class, 'pedirAcesso']],
+            ['GET', '/fotos/{id}', 'publico', [PublicoController::class, 'foto']],
+            ['GET', '/publico/aulas', 'publico', [PublicoController::class, 'aulas']],
 
-                //ativar
-                //users
-                '/users/{id}/on' => [UsuarioController::class, 'ativar'],
-                //andar
-                '/andar/{id}/on' => [AndarController::class, 'ativar'],
-                //labs
-                '/labs/{id}/on' => [LaboratorioController::class, 'ativar'],
-                //reserva
-                '/reserve/{id}/on' => [ReservaController::class, 'ativar'],
-                //disciplina
-                '/disciplina/{id}/on' => [DisciplinaController::class, 'ativar'],
-                //curso
-                '/curso/{id}/on' => [CursoController::class, 'ativar'],
-                //software
-                '/software/{id}/on' => [SoftwareController::class, 'ativar'],
-                //equipamento
-                '/equipamento/{id}/on' => [EquipamentoController::class, 'ativar'],
-                //Alterar senha (popup)
-                //'/users/{id}/senha' => [UsuarioController::class, 'alterarSenha']
-            ],
-            'DELETE' => [
-                //users
-                '/users/{id}' => [UsuarioController::class, 'delete'],
-                //andar
-                '/andar/{id}' => [AndarController::class, 'delete'],
-                //labs
-                '/labs/{id}' => [LaboratorioController::class, 'delete'],
-                //reserva
-                '/reserve/{id}' => [ReservaController::class, 'excluirReservaPorID'],
-                //disciplina
-                '/disciplina/{id}' => [DisciplinaController::class, 'delete'],
-                //curso
-                '/curso/{id}' => [CursoController::class, 'delete'],
-                //software
-                '/software/{id}' => [SoftwareController::class, 'delete'], 
-                //equipamento
-                '/equipamento/{id}' => [EquipamentoController::class, 'delete'],
-            ],
+            ['GET', '/grade', 'logado', [ReservaController::class, 'grade']],
+            ['GET', '/reservas', 'logado', [ReservaController::class, 'listar']],
+            ['GET', '/reservas/resumo', 'logado', [ReservaController::class, 'resumo']],
+            ['POST', '/reservas', 'logado', [ReservaController::class, 'criar']],
+            ['POST', '/reservas/previa', 'logado', [ReservaController::class, 'previa']],
+            ['POST', '/reservas/cancelar', 'logado', [ReservaController::class, 'cancelar']],
+            ['PUT', '/reservas/{id}', 'logado', [ReservaController::class, 'editar']],
+            ['POST', '/reservas/decidir', 'admin', [ReservaController::class, 'decidir']],
+
+            ['POST', '/disciplinas/matriz-dsm', 'admin', [\App\Controllers\DisciplinaController::class, 'matrizDsm']],
+
+            ['GET', '/laboratorios', 'logado', [LaboratorioController::class, 'listar']],
+            ['GET', '/laboratorios/{id}', 'logado', [LaboratorioController::class, 'ver']],
+            ['GET', '/laboratorios/{id}/semana', 'logado', [LaboratorioController::class, 'semana']],
+            ['POST', '/laboratorios', 'admin', [LaboratorioController::class, 'criar']],
+            ['PUT', '/laboratorios/{id}', 'admin', [LaboratorioController::class, 'editar']],
+            ['PUT', '/laboratorios/{id}/foto', 'admin', [LaboratorioController::class, 'foto']],
+            ['DELETE', '/laboratorios/{id}', 'admin', [LaboratorioController::class, 'apagar']],
+
+            ['GET', '/usuarios', 'admin', [UsuarioController::class, 'listar']],
+            ['POST', '/usuarios', 'admin', [UsuarioController::class, 'criar']],
+            ['POST', '/usuarios/importar', 'admin', [UsuarioController::class, 'importar']],
+            ['PUT', '/usuarios/{id}', 'admin', [UsuarioController::class, 'editar']],
+            ['PUT', '/usuarios/{id}/ativo', 'admin', [UsuarioController::class, 'ativar']],
+            ['POST', '/usuarios/{id}/redefinir-senha', 'admin', [UsuarioController::class, 'redefinirSenha']],
+            ['DELETE', '/usuarios/{id}', 'master', [UsuarioController::class, 'apagar']],
+            ['GET', '/solicitacoes', 'admin', [UsuarioController::class, 'solicitacoes']],
+            ['POST', '/solicitacoes/{id}/aprovar', 'admin', [UsuarioController::class, 'aprovarSolicitacao']],
+            ['POST', '/solicitacoes/{id}/recusar', 'admin', [UsuarioController::class, 'recusarSolicitacao']],
+
+            ['GET', '/notificacoes', 'logado', [PainelController::class, 'notificacoes']],
+            ['POST', '/notificacoes/lidas', 'logado', [PainelController::class, 'marcarLidas']],
+            ['GET', '/config', 'logado', [PainelController::class, 'config']],
+            ['PUT', '/config', 'admin', [PainelController::class, 'salvarConfig']],
+            ['GET', '/logs', 'admin', [PainelController::class, 'logs']],
+            ['GET', '/relatorios/uso', 'admin', [PainelController::class, 'uso']],
+            ['GET', '/relatorios/reservas.csv', 'admin', [PainelController::class, 'csv']],
         ];
+
+        // Cadastros simples compartilham o mesmo controller.
+        foreach (CadastroController::RECURSOS as $nome => $classe) {
+            $rotas[] = ['GET', "/$nome", 'logado', [$classe, 'listar']];
+            $rotas[] = ['POST', "/$nome", 'admin', [$classe, 'criar']];
+            $rotas[] = ['PUT', "/$nome/{id}", 'admin', [$classe, 'editar']];
+            $rotas[] = ['DELETE', "/$nome/{id}", 'admin', [$classe, 'apagar']];
+        }
+        return $rotas;
     }
 }

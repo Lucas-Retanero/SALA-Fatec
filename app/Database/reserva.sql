@@ -1,140 +1,202 @@
-/*CREATE USER 'teste'@'localhost' IDENTIFIED BY 'teste';
-GRANT ALL PRIVILEGES ON reservas.* TO 'teste'@'localhost'; 
-FLUSH PRIVILEGES;
+-- Esquema do Fatec SALA. Rode pelo instalador (php app/instalar.php),
+-- que troca {{PK}} pela sintaxe do MySQL ou do SQLite.
 
-create database reservas;
-drop table reserva;
-drop table laboratorio_equipamento;
-drop table laboratorio;
-drop table andar;
-drop table equipamento_software;
-drop table equipamento;
-drop table software;
-drop table disciplina;
-drop table equipamento;
-drop table curso;
-drop table log;
-drop table usuarios;*/
-
-CREATE TABLE USUARIOS (
-id_usuario int primary key auto_increment,
-nome varchar(50) not null,
-senha varchar(500) not null,
-email varchar(50) not null,
-perfil varchar(50) not null,
-estado boolean not null default 1,
-data_cad timestamp default current_timestamp
+CREATE TABLE IF NOT EXISTS usuario (
+    id {{PK}},
+    nome VARCHAR(80) NOT NULL,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    senha VARCHAR(255) NOT NULL,
+    perfil VARCHAR(20) NOT NULL,
+    ativo INTEGER NOT NULL DEFAULT 1,
+    trocar_senha INTEGER NOT NULL DEFAULT 1,
+    ramal VARCHAR(20) NOT NULL DEFAULT '',
+    ultimo_acesso VARCHAR(19) NOT NULL DEFAULT '',
+    criado_em DATETIME NOT NULL
 );
 
-CREATE TABLE CURSO (
-    id_curso INT PRIMARY KEY AUTO_INCREMENT,
+CREATE TABLE IF NOT EXISTS solicitacao (
+    id {{PK}},
+    nome VARCHAR(80) NOT NULL,
+    email VARCHAR(120) NOT NULL,
+    mensagem VARCHAR(400) NOT NULL DEFAULT '',
+    status VARCHAR(10) NOT NULL DEFAULT 'pendente',
+    criado_em DATETIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS curso (
+    id {{PK}},
+    nome VARCHAR(80) NOT NULL UNIQUE,
+    ativo INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS disciplina (
+    id {{PK}},
+    id_curso INTEGER NOT NULL,
+    nome VARCHAR(80) NOT NULL,
+    ativo INTEGER NOT NULL DEFAULT 1,
+    FOREIGN KEY (id_curso) REFERENCES curso (id)
+);
+
+CREATE TABLE IF NOT EXISTS usuario_disciplina (
+    id_usuario INTEGER NOT NULL,
+    id_disciplina INTEGER NOT NULL,
+    PRIMARY KEY (id_usuario, id_disciplina),
+    FOREIGN KEY (id_usuario) REFERENCES usuario (id) ON DELETE CASCADE,
+    FOREIGN KEY (id_disciplina) REFERENCES disciplina (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS andar (
+    id {{PK}},
     nome VARCHAR(50) NOT NULL UNIQUE,
-    estado BOOLEAN NOT NULL DEFAULT 1,
-    data_cad TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ordem INTEGER NOT NULL DEFAULT 0,
+    cor VARCHAR(10) NOT NULL DEFAULT ''
 );
 
-CREATE TABLE DISCIPLINA (
-    id_disciplina INT PRIMARY KEY AUTO_INCREMENT,
-    id_curso INT,
-    nome VARCHAR(50) NOT NULL,
-    estado BOOLEAN NOT NULL DEFAULT 1,
-    data_cad TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (id_curso) REFERENCES CURSO(id_curso)
-        ON DELETE SET NULL 
-        ON UPDATE CASCADE
+CREATE TABLE IF NOT EXISTS laboratorio (
+    id {{PK}},
+    id_andar INTEGER NOT NULL,
+    nome VARCHAR(50) NOT NULL UNIQUE,
+    capacidade INTEGER NOT NULL,
+    computadores INTEGER NOT NULL DEFAULT 0,
+    projecao VARCHAR(10) NOT NULL DEFAULT 'nenhum',
+    disposicao VARCHAR(10) NOT NULL DEFAULT 'fileiras',
+    por_fileira INTEGER NOT NULL DEFAULT 8,
+    planta VARCHAR(400) NOT NULL DEFAULT '',
+    lugares_estimados INTEGER NOT NULL DEFAULT 0,
+    descricao VARCHAR(400) NOT NULL DEFAULT '',
+    manutencao VARCHAR(200) NOT NULL DEFAULT '',
+    ativo INTEGER NOT NULL DEFAULT 1,
+    extras VARCHAR(600) NOT NULL DEFAULT '',
+    lousa VARCHAR(10) NOT NULL DEFAULT '',
+    tipo VARCHAR(60) NOT NULL DEFAULT '',
+    localizacao VARCHAR(120) NOT NULL DEFAULT '',
+    responsavel VARCHAR(80) NOT NULL DEFAULT '',
+    restricoes VARCHAR(300) NOT NULL DEFAULT '',
+    foto INTEGER NOT NULL DEFAULT 0,
+    FOREIGN KEY (id_andar) REFERENCES andar (id)
 );
 
--- Trigger para desativar disciplinas ao desativar um curso
-DELIMITER //
-
-CREATE TRIGGER desativar_disciplinas_ao_desativar_curso
-AFTER UPDATE ON CURSO
-FOR EACH ROW
-BEGIN
-    IF NEW.estado = 0 THEN
-        UPDATE DISCIPLINA SET estado = 0 WHERE id_curso = NEW.id_curso;
-    END IF;
-END//
-
-DELIMITER ;
-
-CREATE TABLE SOFTWARE (
-	id_software int primary key auto_increment,
-    nome varchar(50) not null,
-    estado boolean not null default 1,
-    data_cad timestamp default current_timestamp
+CREATE TABLE IF NOT EXISTS software (
+    id {{PK}},
+    nome VARCHAR(80) NOT NULL UNIQUE
 );
 
-CREATE TABLE EQUIPAMENTO (
-	id_equipamento int primary key auto_increment,
-    nome varchar(50) not null,
-    numero int(3) not null,
-    id_software int,
-    estado boolean not null default 1,
-    data_cad timestamp default current_timestamp,
-    FOREIGN KEY (id_software) REFERENCES SOFTWARE(id_software)
-);    
-
-CREATE TABLE EQUIPAMENTO_SOFTWARE (
-	id_equipamento_software int primary key auto_increment,
-    id_software int,
-	id_equipamento int,
-	FOREIGN KEY (id_software) REFERENCES SOFTWARE(id_software),
-    FOREIGN KEY (id_equipamento) REFERENCES EQUIPAMENTO(id_equipamento)
+CREATE TABLE IF NOT EXISTS equipamento (
+    id {{PK}},
+    nome VARCHAR(80) NOT NULL UNIQUE
 );
 
-CREATE TABLE ANDAR (
-	id_andar int primary key auto_increment,
-    nome varchar(50) not null,
-    cor varchar(50) not null,
-	estado BOOLEAN NOT NULL DEFAULT 1,
-    data_cad TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE IF NOT EXISTS laboratorio_software (
+    id_laboratorio INTEGER NOT NULL,
+    id_software INTEGER NOT NULL,
+    PRIMARY KEY (id_laboratorio, id_software),
+    FOREIGN KEY (id_laboratorio) REFERENCES laboratorio (id) ON DELETE CASCADE,
+    FOREIGN KEY (id_software) REFERENCES software (id) ON DELETE CASCADE
 );
 
-CREATE TABLE LABORATORIO (
-	id_laboratorio int primary key auto_increment,
-    nome varchar(50) not null,
-    andar int,
-    equipamento int,
-    capacidade int(2) not null,
-    estado boolean not null default 1,
-    data_cad timestamp default current_timestamp,
-    FOREIGN KEY (equipamento) REFERENCES EQUIPAMENTO(id_equipamento),
-    FOREIGN KEY (andar) REFERENCES ANDAR(id_andar)
-    ON DELETE CASCADE -- Exclui laboratórios ao excluir o andar
+CREATE TABLE IF NOT EXISTS laboratorio_equipamento (
+    id_laboratorio INTEGER NOT NULL,
+    id_equipamento INTEGER NOT NULL,
+    quantidade INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (id_laboratorio, id_equipamento),
+    FOREIGN KEY (id_laboratorio) REFERENCES laboratorio (id) ON DELETE CASCADE,
+    FOREIGN KEY (id_equipamento) REFERENCES equipamento (id) ON DELETE CASCADE
 );
 
-CREATE TABLE LABORATORIO_EQUIPAMENTO(
-	id_laboratorio_equipamento int primary key auto_increment,
-    id_equipamento int,
-    id_software int,
-	FOREIGN KEY (id_equipamento) REFERENCES EQUIPAMENTO(id_equipamento),
-    FOREIGN KEY (id_software) REFERENCES SOFTWARE(id_software)
+CREATE TABLE IF NOT EXISTS laboratorio_curso (
+    id_laboratorio INTEGER NOT NULL,
+    id_curso INTEGER NOT NULL,
+    PRIMARY KEY (id_laboratorio, id_curso),
+    FOREIGN KEY (id_laboratorio) REFERENCES laboratorio (id) ON DELETE CASCADE,
+    FOREIGN KEY (id_curso) REFERENCES curso (id) ON DELETE CASCADE
 );
 
-CREATE TABLE RESERVA(
-	id_reserva int primary key auto_increment,
-    id_usuario int,
-    id_laboratorio int,
-    id_disciplina int,
-    data_inicial date not null,
-	data_final date not null,
-	horario_inicial time not null,
-	horario_final time not null,
-	recorrencia varchar(50) not null,
-	descricao varchar(100),
-	data_cad timestamp default current_timestamp,
-	status_reserva varchar(10) not null default 'pendente',
-	FOREIGN KEY (id_usuario) REFERENCES USUARIOS(id_usuario),
-    FOREIGN KEY (id_laboratorio) REFERENCES LABORATORIO(id_laboratorio),
-    FOREIGN KEY (id_disciplina) REFERENCES DISCIPLINA(id_disciplina)
-);   
+CREATE TABLE IF NOT EXISTS laboratorio_foto (
+    id_laboratorio INTEGER NOT NULL PRIMARY KEY,
+    tipo VARCHAR(20) NOT NULL,
+    dados MEDIUMTEXT NOT NULL,
+    FOREIGN KEY (id_laboratorio) REFERENCES laboratorio (id) ON DELETE CASCADE
+);
 
-CREATE TABLE LOG (
-    id_log INT AUTO_INCREMENT PRIMARY KEY,
-    id_usuario INT,
-    acao VARCHAR(50) NOT NULL,
-    tabela  VARCHAR(50) NOT NULL,
-    data_hora DATETIME DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (id_usuario) REFERENCES USUARIOS(id_usuario)
+CREATE TABLE IF NOT EXISTS semestre (
+    id {{PK}},
+    nome VARCHAR(40) NOT NULL UNIQUE,
+    inicio DATE NOT NULL,
+    fim DATE NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS periodo (
+    id {{PK}},
+    codigo VARCHAR(8) NOT NULL UNIQUE,
+    inicio CHAR(5) NOT NULL,
+    fim CHAR(5) NOT NULL,
+    ativo INTEGER NOT NULL DEFAULT 1,
+    dias VARCHAR(13) NOT NULL DEFAULT '1,2,3,4,5,6'
+);
+
+CREATE TABLE IF NOT EXISTS bloqueio (
+    id {{PK}},
+    inicio DATE NOT NULL,
+    fim DATE NOT NULL,
+    motivo VARCHAR(100) NOT NULL
+);
+
+-- "ocupa" vale 1 enquanto a reserva segura o horário (pendente ou aprovada) e
+-- NULL depois. A chave única abaixo é o que impede duas reservas no mesmo horário.
+CREATE TABLE IF NOT EXISTS reserva (
+    id {{PK}},
+    serie CHAR(16) NOT NULL,
+    id_usuario INTEGER NOT NULL,
+    id_laboratorio INTEGER NOT NULL,
+    id_periodo INTEGER NOT NULL,
+    data DATE NOT NULL,
+    id_disciplina INTEGER NULL,
+    observacao VARCHAR(160) NOT NULL DEFAULT '',
+    status VARCHAR(10) NOT NULL,
+    ocupa INTEGER NULL,
+    motivo VARCHAR(200) NOT NULL DEFAULT '',
+    criado_em DATETIME NOT NULL,
+    UNIQUE (id_laboratorio, data, id_periodo, ocupa),
+    FOREIGN KEY (id_usuario) REFERENCES usuario (id),
+    FOREIGN KEY (id_laboratorio) REFERENCES laboratorio (id),
+    FOREIGN KEY (id_periodo) REFERENCES periodo (id),
+    FOREIGN KEY (id_disciplina) REFERENCES disciplina (id)
+);
+
+CREATE TABLE IF NOT EXISTS notificacao (
+    id {{PK}},
+    id_usuario INTEGER NOT NULL,
+    texto VARCHAR(300) NOT NULL,
+    link VARCHAR(100) NOT NULL DEFAULT '',
+    lida INTEGER NOT NULL DEFAULT 0,
+    criado_em DATETIME NOT NULL,
+    FOREIGN KEY (id_usuario) REFERENCES usuario (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS log (
+    id {{PK}},
+    id_usuario INTEGER NULL,
+    acao VARCHAR(30) NOT NULL,
+    alvo VARCHAR(30) NOT NULL,
+    detalhe VARCHAR(200) NOT NULL DEFAULT '',
+    criado_em DATETIME NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS config (
+    chave VARCHAR(40) PRIMARY KEY,
+    valor VARCHAR(300) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tentativa_login (
+    chave VARCHAR(190) NOT NULL,
+    quando INTEGER NOT NULL
+);
+
+-- Link de criar ou redefinir a senha: um por pessoa, de uso único. Guarda só o hash.
+CREATE TABLE IF NOT EXISTS link_senha (
+    id_usuario INTEGER NOT NULL PRIMARY KEY,
+    hash CHAR(64) NOT NULL UNIQUE,
+    criado INTEGER NOT NULL,
+    expira INTEGER NOT NULL,
+    FOREIGN KEY (id_usuario) REFERENCES usuario (id) ON DELETE CASCADE
 );

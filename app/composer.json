@@ -3,7 +3,6 @@
     "autoload": {
         "psr-4": {
             "App\\": "./"
-
         }
     },
     "authors": [
@@ -13,6 +12,11 @@
         }
     ],
     "require": {
-        "firebase/php-jwt": "^6.10"
+        "firebase/php-jwt": "^6.11"
+    },
+    "config": {
+        "audit": {
+            "block-insecure": false
+        }
     }
 }

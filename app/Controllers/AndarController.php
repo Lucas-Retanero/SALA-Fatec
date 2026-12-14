@@ -1,138 +1,46 @@
 <?php
 namespace App\Controllers;
 
-use App\Model\Andar;
-use App\utils\AuthHelpers;
+use App\Database\Database;
+use App\Http\Erro;
+use App\Http\Pedido;
 
-class AndarController {
-    private $andar;
-    private $helper;
+class AndarController extends CadastroController
+{
+    private const CORES = ['verde', 'azul', 'roxo', 'laranja', 'rosa', 'vermelho'];
 
-    public function __construct() {
-        $this->andar = new Andar();
-        $this->helper = new AuthHelpers();
-    }
+    protected string $tabela = 'andar';
+    protected string $ordem = 'ordem, nome';
+    protected string $rotulo = 'andar';
 
-    public function create($data) {
-        $this->helper->criar();
-        if (!isset($data->nome, $data->cor)) {
-            http_response_code(400);
-            echo json_encode(["error" => "Dados incompletos para a criação do andar."]);
-            return;
-        }
-
-        $this->andar->setNome($data->nome)->setCor($data->cor);
-
-        if ($this->andar->criarAndar($this->andar)) {
-            http_response_code(201);
-            echo json_encode(["success" => true, "message" => "Andar criado com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao criar andar."]);
-        }
-    }
-
-    public function readAll() {
-        $this->helper->visualizar();
-        $andares = $this->andar->getAllAndar();
-        if ($andares) {
-            http_response_code(200);
-            echo json_encode($andares);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Nenhum andar encontrado."]);
-        }
-    }
-
-    public function readId($idAndar) {
-        $this->helper->visualizar();
-        $andar = $this->andar->getByIdAndar($idAndar);
-        if ($andar) {
-            http_response_code(200);
-            echo json_encode($andar);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Andar não encontrado."]);
-        }
-    }
-
-    public function readByEstado($andar) {
-        $this->helper->visualizar();
-        $andar = $this->andar->findByEstado($estado);
-        if ($andar) {
-            http_response_code(200);
-            echo json_encode($andar);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Nenhum andar encontrado no estado informado."]);
-        }
-    }
-
-    public function update($idAndar, $data) {
-        $this->helper->atualizar();
-        if (!isset($data->nome, $data->cor)) {
-            http_response_code(400);
-            echo json_encode(["error" => "Dados incompletos para a atualização do andar."]);
-            return;
-        }
-
-        $this->andar->setNome($data->nome)->setCor($data->cor);
-
-        if ($this->andar->updateAndar($idAndar)) {
-            http_response_code(200);
-            echo json_encode(["message" => "Andar atualizado com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao atualizar andar."]);
-        }
-    }
-
-    public function desativar($id)
+    protected function validar(Pedido $p): array
     {
-        $this->helper->desativar();
-        $andar = $this->user->getByIdAndar($id);
-        if ($andar) {
-        $andar = $this->user->desativar($id);
-        if ($andar) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Removido com sucesso.']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao remover.']);
+        $cor = strtolower($p->texto('cor', 10, false));
+        $livre = preg_match('/^#[0-9a-f]{6}$/', $cor) === 1;
+        if ($cor !== '' && !$livre && !in_array($cor, self::CORES, true)) {
+            throw new Erro(422, 'Cor de andar desconhecida.');
         }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Não encontrado.']);
+        // O nome do andar é escrito em branco sobre a cor, então ela precisa ser escura o bastante.
+        if ($livre && self::contrasteComBranco($cor) < 4.5) {
+            throw new Erro(422, 'Essa cor é muito clara para ler o texto em cima. Escolha um tom mais escuro.');
         }
-    }  
-
-    public function ativar($id)
-    {
-        $this->helper->ativar();
-        $andar = $this->andar->getByIdAndar($id);
-        if ($andar) {
-        $andar = $this->andar->ativar($id);
-        if ($andar) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Ativo com sucesso.']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao ativar.']);
-        }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Não encontrado.']);
-        }
+        return ['nome' => $p->texto('nome', 50), 'ordem' => $p->inteiro('ordem', -10, 100, 0), 'cor' => $cor];
     }
 
-    public function delete($idAndar) {
-        $this->helper->deletar();
-        if ($this->andar->deleteAndar($idAndar)) {
-            http_response_code(200);
-            echo json_encode(["message" => "Andar excluído com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao excluir andar."]);
+    private static function contrasteComBranco(string $hex): float
+    {
+        $canal = function (int $inicio) use ($hex): float {
+            $v = hexdec(substr($hex, $inicio, 2)) / 255;
+            return $v <= 0.04045 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4;
+        };
+        return 1.05 / (0.2126 * $canal(1) + 0.7152 * $canal(3) + 0.0722 * $canal(5) + 0.05);
+    }
+
+    protected function remover(int $id): array
+    {
+        if (Database::valor('SELECT COUNT(*) FROM laboratorio WHERE id_andar = ?', [$id])) {
+            throw new Erro(409, 'Este andar tem laboratórios. Mova-os antes de apagar.');
         }
+        return parent::remover($id);
     }
 }

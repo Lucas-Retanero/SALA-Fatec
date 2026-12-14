@@ -1,0 +1,39 @@
+services:
+  site:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORTA:-8080}:80"
+    environment:
+      FATEC_DB_HOST: banco
+      FATEC_DB_NAME: fatec_sala
+      FATEC_DB_USER: sala
+      FATEC_DB_PASSWORD: ${DB_PASSWORD:?Defina DB_PASSWORD no arquivo .env}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Defina ADMIN_EMAIL no arquivo .env}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+    volumes:
+      - chaves:/var/www/sala/app/storage
+    depends_on:
+      banco:
+        condition: service_healthy
+
+  banco:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: fatec_sala
+      MYSQL_USER: sala
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_RANDOM_ROOT_PASSWORD: "1"
+    volumes:
+      - banco:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      retries: 30
+
+volumes:
+  banco:
+  chaves:

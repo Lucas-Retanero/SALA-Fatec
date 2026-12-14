@@ -1,210 +1,251 @@
 <?php
 namespace App\Controllers;
 
-use App\Model\Usuario;
-use App\utils;
-use App\Views;
-use \Firebase\JWT\JWT;
-use \Firebase\JWT\Key;
-use App\utils\AuthHelpers;
+use App\Database\Database;
+use App\Http\Erro;
+use App\Http\Pedido;
+use App\Services\Agenda;
+use App\Services\Email;
+use App\Services\Registro;
+use App\utils\Auth;
 
-class UsuarioController {
-    private $user;
-    private $helper;
-    private $jwtSecret = 'chave123';
+class UsuarioController
+{
+    private const PERFIS = ['Professor', 'Admin', 'AdminMaster'];
 
-    public function __construct() {
-        $this->user = new Usuario();
-        $this->helper = new AuthHelpers();
+    public function listar(): array
+    {
+        return array_map(
+            [AuthController::class, 'publico'],
+            Database::linhas('SELECT * FROM usuario ORDER BY ativo DESC, nome')
+        );
     }
 
-    public function login($data) {
-        header('Content-Type: application/json');
-        if (!isset($data->email, $data->senha)) {
-            http_response_code(400);
-            echo json_encode(["error" => "Email e senha são necessários para o login."]);
-            return;
-        }
-    
-        $usuario = $this->user->getUsuarioByEmail($data->email);
-        if ($usuario && password_verify($data->senha, $usuario['senha'])) {
-            unset($usuario['senha']);
-            $payload = [
-                "id_usuario" => $usuario['id_usuario'],
-                "nome" => $usuario['nome'],
-                "email" => $usuario['email'],
-                "perfil" => $usuario['perfil'],
-                "iat" => time(),
-                "exp" => time() + 3600000
-            ];
-
-            $token = JWT::encode($payload, $this->jwtSecret, 'HS256');
-            
-            http_response_code(200);
-            echo json_encode(["message" => "Login bem-sucedido.",
-            "token" => $token,
-            "userId" => $usuario['id_usuario'],
-            //"primeiro_login" => $usuario['primeiro_login'] // Adicionado aqui
-            ]);
-            
-            exit();
-        } else {
-            http_response_code(401);
-            echo json_encode(["error" => "Email ou senha inválidos."]);
-        }
+    public function criar(Pedido $p): array
+    {
+        $nome = $p->texto('nome', 80);
+        $email = $p->email();
+        $perfil = $this->perfil($p);
+        $novo = $this->novo($nome, $email, $perfil, $p->usuario);
+        $this->disciplinas($p, $novo['id']);
+        return $this->convidar($novo) + ['_criado' => true];
     }
-    //      // Função de alteração de senha
-    // public function alterarSenha($id, $data) {
-    //     // Passo 1: Verificar se os dados necessários foram fornecidos
-    //     if (!isset($data->novaSenha)) {
-    //         http_response_code(400);
-    //         echo json_encode(["error" => "Dados incompletos."]);
-    //         return;
-    //     }
 
-    //     $novaSenhaHash = ($data->novaSenha);
-    //     $this->user->setSenha($novaSenhaHash);
-        
-    //     // Passo 3: Atualizar a senha no banco de dados
-    //     if ($this->user->updateSenha($id, $novaSenhaHash)) {
-    //         http_response_code(200);
-    //         echo json_encode(["message" => "Senha alterada com sucesso."]);
-    //     } else {
-    //         http_response_code(500);
-    //         echo json_encode(["error" => "Erro ao alterar a senha."]);
-    //     }
-    // }
-
-    public function create($data) {
-        //$this->helper->criar();
-        if (!isset($data->nome, $data->email, $data->senha, $data->perfil)) {
-            http_response_code(400);
-            echo json_encode(["error" => "Dados incompletos para a criação do usuário."]);
-            return;
+    /**
+     * Cadastra professores a partir de uma planilha: nome, e-mail e, se quiser,
+     * disciplinas separadas por "|". Com "confirmar" falso, só confere.
+     */
+    public function importar(Pedido $p): array
+    {
+        $texto = preg_replace('/^\xEF\xBB\xBF/', '', (string) $p->campo('csv', ''));
+        $linhas = array_values(array_filter(preg_split('/\r\n|\r|\n/', $texto), fn ($l) => trim($l, " ;,\t") !== ''));
+        if (!$linhas || strlen($texto) > 100_000) {
+            throw new Erro(422, 'Envie uma planilha CSV com pelo menos um professor.');
         }
-        $usuarioExistente = $this->user->getUsuarioByEmail($data->email);
-        if ($usuarioExistente) {
-            http_response_code(409);
-            echo json_encode(["error" => "Um usuário com esse e-mail já existe."]);
-            return;
+        $sep = substr_count($linhas[0], ';') >= substr_count($linhas[0], ',') ? ';' : ',';
+        if (!str_contains($linhas[0], '@')) {
+            array_shift($linhas); // cabeçalho
+        }
+        if (!$linhas || count($linhas) > 300) {
+            throw new Erro(422, 'Importe de 1 a 300 professores por vez.');
         }
 
-        $this->user->setNome($data->nome)->setEmail($data->email)->setSenha($data->senha)->setPerfil($data->perfil);
-        if ($this->user->insertUsuario($this->user)) {
-            http_response_code(201);
-            echo json_encode(["success"=> true,"message" => "Usuário criado com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao criar usuário."]);
+        $confirmar = (bool) $p->campo('confirmar', false);
+        $materias = [];
+        foreach (Database::linhas('SELECT id, nome FROM disciplina WHERE ativo = 1') as $d) {
+            $materias[mb_strtolower($d['nome'])][] = $d['id'];
         }
-    }
-    
-    public function read($id = null) {
-        $this->helper->visualizar();
-        if ($id) {
-            $result = $this->user->getUsuarioById($id);
-            if($result){
-                unset($result['senha']);
-                $status = 200 ;
-            }else{
-                $status = 404;
-            }  
-        } else {
-            $result = $this->user->getAllUsuarios();
-            foreach ($result as &$usuario) {
-                unset($usuario['senha']);
+        set_time_limit(600); // até 300 convites, respeitando o limite de envio
+        $resultado = [];
+        $vistos = [];
+        foreach ($linhas as $linha) {
+            $c = array_map('trim', str_getcsv($linha, $sep, '"', ''));
+            $nome = $c[0] ?? '';
+            $email = strtolower($c[1] ?? '');
+            $ids = [];
+            $desconhecidas = [];
+            foreach (array_filter(array_map('trim', explode('|', $c[2] ?? ''))) as $m) {
+                $achadas = $materias[mb_strtolower($m)] ?? [];
+                $achadas ? array_push($ids, ...$achadas) : $desconhecidas[] = $m;
             }
-            unset($usuario);
-            $status = !empty($result) ? 200 : 404;
+            $erro = match (true) {
+                $nome === '' || mb_strlen($nome) > 80 => 'Nome vazio ou longo demais',
+                !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 120 => 'E-mail inválido',
+                isset($vistos[$email]) => 'E-mail repetido na planilha',
+                (bool) Database::valor('SELECT id FROM usuario WHERE email = ?', [$email]) => 'Já está cadastrado',
+                (bool) $desconhecidas => 'Disciplina não cadastrada: ' . implode(', ', $desconhecidas),
+                default => '',
+            };
+            $vistos[$email] = true;
+            $item = ['nome' => $nome, 'email' => $email, 'erro' => $erro];
+            if ($confirmar && $erro === '') {
+                $novo = $this->novo($nome, $email, 'Professor', $p->usuario);
+                $this->vincular($novo['id'], $ids);
+                $novo = $this->convidar($novo);
+                if (isset($novo['senha_temporaria'])) {
+                    $item['senha_temporaria'] = $novo['senha_temporaria'];
+                } else {
+                    $item['email_enviado'] = true;
+                }
+            }
+            $resultado[] = $item;
         }
-
-        http_response_code($status);
-        echo json_encode($result ?: ["message" => "Nenhum usuário encontrado."]);
+        return ['linhas' => $resultado, 'validas' => count(array_filter($resultado, fn ($r) => $r['erro'] === ''))];
     }
 
-    public function filterByNome($nomeUsuario) {
-        $nomeUsuario = urldecode($nomeUsuario);
-        $nomeUsuario = $this->prepareLikeParameter($nomeUsuario);
-        $this->helper->visualizar();
-        $result = $this->user->getUsuarioByName($nomeUsuario);
-        if ($result) {
-            http_response_code(200);
-            echo json_encode($result);
-        } else {
-            http_response_code(404);
-            echo json_encode(["message" => "Nenhum usuário encontrado com o nome: $nomeUsuario"]);
+    public function editar(Pedido $p, int $id): array
+    {
+        $alvo = $this->alvo($p, $id);
+        $perfil = $this->perfil($p);
+        $email = $p->email();
+        if (Database::valor('SELECT id FROM usuario WHERE email = ? AND id <> ?', [$email, $id])) {
+            throw new Erro(409, 'Já existe um usuário com esse e-mail.');
         }
+        if ($id === $p->usuario['id'] && $perfil !== $alvo['perfil']) {
+            throw new Erro(409, 'Você não pode mudar o próprio perfil.');
+        }
+        // A senha nunca é alterada aqui.
+        Database::atualizar('usuario', $id, ['nome' => $p->texto('nome', 80), 'email' => $email, 'perfil' => $perfil]);
+        $this->disciplinas($p, $id);
+        Registro::log($p->usuario['id'], 'editou', 'usuário', $email);
+        return AuthController::publico(Database::linha('SELECT * FROM usuario WHERE id = ?', [$id]));
     }
 
-    private function prepareLikeParameter($param) {
-        return '%' . trim($param) . '%';
+    public function ativar(Pedido $p, int $id): array
+    {
+        $alvo = $this->alvo($p, $id);
+        $ativo = (bool) $p->campo('ativo');
+        if (!$ativo) {
+            if ($id === $p->usuario['id']) {
+                throw new Erro(409, 'Você não pode desativar a própria conta.');
+            }
+            Agenda::cancelarOndeFuturas('r.id_usuario = ?', [$id], 'Usuário desativado', $p->usuario);
+        }
+        Database::atualizar('usuario', $id, ['ativo' => (int) $ativo]);
+        Registro::log($p->usuario['id'], $ativo ? 'ativou' : 'desativou', 'usuário', $alvo['email']);
+        return ['ok' => true];
     }
 
-    public function update($id, $data) {
-        $this->helper->atualizar();
-        if (!isset($data->nome, $data->email, $data->perfil)) {
-            http_response_code(400);
-            echo json_encode(["error" => "Dados incompletos para atualização do usuário."]);
+    public function redefinirSenha(Pedido $p, int $id): array
+    {
+        $alvo = $this->alvo($p, $id);
+        $senha = Auth::senhaTemporaria();
+        Database::atualizar('usuario', $id, ['senha' => password_hash($senha, PASSWORD_DEFAULT), 'trocar_senha' => 1]);
+        Database::executar('DELETE FROM tentativa_login WHERE chave LIKE ?', [$alvo['email'] . '|%']);
+        Database::executar('DELETE FROM link_senha WHERE id_usuario = ?', [$id]);
+        Registro::log($p->usuario['id'], 'redefiniu', 'senha', $alvo['email']);
+        return Email::redefinir($id, $alvo['nome'], $alvo['email']) ? ['email_enviado' => true] : ['senha_temporaria' => $senha];
+    }
+
+    public function apagar(Pedido $p, int $id): array
+    {
+        $alvo = $this->alvo($p, $id);
+        if ($id === $p->usuario['id']) {
+            throw new Erro(409, 'Você não pode apagar a própria conta.');
+        }
+        if (Database::valor('SELECT COUNT(*) FROM reserva WHERE id_usuario = ?', [$id])) {
+            throw new Erro(409, 'Este usuário tem histórico de reservas. Desative em vez de apagar.');
+        }
+        Database::executar('DELETE FROM usuario WHERE id = ?', [$id]);
+        Registro::log($p->usuario['id'], 'apagou', 'usuário', $alvo['email']);
+        return ['ok' => true];
+    }
+
+    public function solicitacoes(): array
+    {
+        return Database::linhas("SELECT * FROM solicitacao WHERE status = 'pendente' ORDER BY criado_em");
+    }
+
+    public function aprovarSolicitacao(Pedido $p, int $id): array
+    {
+        $s = $this->solicitacao($id);
+        $usuario = $this->novo($s['nome'], $s['email'], 'Professor', $p->usuario);
+        Database::atualizar('solicitacao', $id, ['status' => 'aprovada']);
+        return $this->convidar($usuario);
+    }
+
+    public function recusarSolicitacao(Pedido $p, int $id): array
+    {
+        $s = $this->solicitacao($id);
+        Database::atualizar('solicitacao', $id, ['status' => 'recusada']);
+        Registro::log($p->usuario['id'], 'recusou', 'acesso', $s['email']);
+        return ['ok' => true];
+    }
+
+    /** Com o envio ligado, a pessoa cria a senha pelo link e ninguém vê a temporária. */
+    private function convidar(array $novo): array
+    {
+        if (!Email::convidar($novo['id'], $novo['nome'], $novo['email'])) {
+            return $novo;
+        }
+        unset($novo['senha_temporaria']);
+        return $novo + ['email_enviado' => true];
+    }
+
+    /** Matérias que o professor leciona; o curso vem junto de cada uma. */
+    private function disciplinas(Pedido $p, int $id): void
+    {
+        if (!$p->tem('disciplinas')) {
             return;
         }
+        Database::executar('DELETE FROM usuario_disciplina WHERE id_usuario = ?', [$id]);
+        $this->vincular($id, $p->ids('disciplinas'));
+    }
 
-        $this->user->setNome($data->nome)->setEmail($data->email)->setSenha($data->senha)->setPerfil($data->perfil);
-
-        if ($this->user->updateUsuario($id)) {
-            http_response_code(200);
-            echo json_encode(["message" => "Usuário atualizado com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao atualizar usuário."]);
+    private function vincular(int $id, array $disciplinas): void
+    {
+        foreach (array_unique($disciplinas) as $d) {
+            if (Database::valor('SELECT id FROM disciplina WHERE id = ?', [$d])) {
+                Database::executar('INSERT INTO usuario_disciplina (id_usuario, id_disciplina) VALUES (?, ?)', [$id, $d]);
+            }
         }
     }
 
-    public function desativar($id)
+    private function solicitacao(int $id): array
     {
-        $this->helper->desativar();
-        $usuarioExistente = $this->user->getUsuarioById($id);
-        if ($usuarioExistente) {
-        $func = $this->user->desativar($id);
-        if ($func) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Removido com sucesso.']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao remover.']);
-        }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Não encontrado.']);
-        }
-    }  
-
-    public function ativar($id)
-    {
-        $this->helper->ativar();
-        $usuarioExistente = $this->user->getUsuarioById($id);
-        if ($usuarioExistente) {
-        $func = $this->user->ativar($id);
-        if ($func) {
-            http_response_code(200);
-            echo json_encode(['status' => true, 'mensagem' => 'Ativo com sucesso.']);
-        } else {
-            http_response_code(500);
-            echo json_encode(['status' => false, 'mensagem' => 'Erro ao ativar.']);
-        }
-        } else {
-            http_response_code(404);
-            echo json_encode(['status' => false, 'mensagem' => 'Não encontrado.']);
-        }
+        return Database::linha("SELECT * FROM solicitacao WHERE id = ? AND status = 'pendente'", [$id])
+            ?? throw new Erro(404, 'Pedido não encontrado ou já respondido.');
     }
 
-    public function delete($id) {
-        $this->helper->deletar();
-        if ($this->user->deleteUsuario($id)) {
-            http_response_code(200);
-            echo json_encode(["message" => "Usuário excluído com sucesso."]);
-        } else {
-            http_response_code(500);
-            echo json_encode(["error" => "Erro ao excluir usuário."]);
+    private function novo(string $nome, string $email, string $perfil, array $autor): array
+    {
+        if (Database::valor('SELECT id FROM usuario WHERE email = ?', [$email])) {
+            throw new Erro(409, 'Já existe um usuário com esse e-mail.');
         }
+        $senha = Auth::senhaTemporaria();
+        $id = Database::inserir('usuario', [
+            'nome' => $nome,
+            'email' => $email,
+            'senha' => password_hash($senha, PASSWORD_DEFAULT),
+            'perfil' => $perfil,
+            'trocar_senha' => 1,
+            'criado_em' => date('Y-m-d H:i:s'),
+        ]);
+        Registro::log($autor['id'], 'criou', 'usuário', $email);
+        return ['id' => $id, 'nome' => $nome, 'email' => $email, 'senha_temporaria' => $senha];
+    }
+
+    /** Admin mexe em professores; só o AdminMaster mexe em administradores. */
+    private function alvo(Pedido $p, int $id): array
+    {
+        $alvo = Database::linha('SELECT * FROM usuario WHERE id = ?', [$id])
+            ?? throw new Erro(404, 'Usuário não encontrado.');
+        if ($alvo['perfil'] !== 'Professor' && $p->usuario['perfil'] !== 'AdminMaster' && $id !== $p->usuario['id']) {
+            throw new Erro(403, 'Só o administrador principal altera outros administradores.');
+        }
+        return $alvo;
+    }
+
+    private function perfil(Pedido $p): string
+    {
+        $perfil = $p->campo('perfil');
+        if (!in_array($perfil, self::PERFIS, true)) {
+            throw new Erro(422, 'Perfil inválido.');
+        }
+        $proprio = $p->usuario['perfil'] === $perfil;
+        if ($perfil !== 'Professor' && $p->usuario['perfil'] !== 'AdminMaster' && !$proprio) {
+            throw new Erro(403, 'Só o administrador principal cria administradores.');
+        }
+        return $perfil;
     }
 }
